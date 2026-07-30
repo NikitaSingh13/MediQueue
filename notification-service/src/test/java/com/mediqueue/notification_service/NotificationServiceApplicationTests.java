@@ -15,6 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+/**
+ * Verifies that Notification Service starts with its test database configuration.
+ */
 @SpringBootTest
 class NotificationServiceApplicationTests {
 

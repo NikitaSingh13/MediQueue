@@ -6,6 +6,9 @@ package com.mediqueue.patient_service.exception;
  */
 public class DuplicateResourceException extends RuntimeException {
 
+    /**
+     * Creates the exception with a client-facing conflict explanation.
+     */
     public DuplicateResourceException(String message) {
         super(message);
     }

@@ -5,7 +5,13 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;
 
+/**
+ * Provides Spring Data JPA persistence for notification records.
+ */
 public interface NotificationRepository extends JpaRepository<Notification, Long> {
 
+    /**
+     * Finds a notification by its public business identifier.
+     */
     Optional<Notification> findByNotificationId(String notificationId);
 }

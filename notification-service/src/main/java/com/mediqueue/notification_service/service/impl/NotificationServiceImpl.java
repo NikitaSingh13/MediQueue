@@ -16,15 +16,24 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+/**
+ * Implements transactional CRUD for notification records.
+ * It records notification state but intentionally performs no external delivery.
+ */
 @Service
 @RequiredArgsConstructor
 @Transactional
 @Slf4j
 public class NotificationServiceImpl implements NotificationService {
 
+    /** Performs database operations for notification entities. */
     private final NotificationRepository notificationRepository;
+    /** Separates public DTOs from persistence entities. */
     private final NotificationMapper notificationMapper;
 
+    /**
+     * Records a notification with pending status and a generated business ID.
+     */
     @Override
     public NotificationResponse createNotification(
             CreateNotificationRequest request) {
@@ -44,6 +53,9 @@ public class NotificationServiceImpl implements NotificationService {
         return notificationMapper.toResponse(notification);
     }
 
+    /**
+     * Retrieves one notification in a read-only transaction.
+     */
     @Override
     @Transactional(readOnly = true)
     public NotificationResponse getNotificationById(String notificationId) {
@@ -53,6 +65,9 @@ public class NotificationServiceImpl implements NotificationService {
         return notificationMapper.toResponse(findNotification(notificationId));
     }
 
+    /**
+     * Retrieves every notification in a read-only transaction.
+     */
     @Override
     @Transactional(readOnly = true)
     public List<NotificationResponse> getAllNotifications() {
@@ -65,6 +80,9 @@ public class NotificationServiceImpl implements NotificationService {
                 .toList();
     }
 
+    /**
+     * Updates the content, channel, and recorded status of a notification.
+     */
     @Override
     public NotificationResponse updateNotification(
             String notificationId,
@@ -81,6 +99,9 @@ public class NotificationServiceImpl implements NotificationService {
         return notificationMapper.toResponse(notification);
     }
 
+    /**
+     * Permanently removes an existing notification record.
+     */
     @Override
     public void deleteNotification(String notificationId) {
 

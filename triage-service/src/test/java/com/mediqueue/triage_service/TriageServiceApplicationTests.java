@@ -1,27 +1,43 @@
 package com.mediqueue.triage_service;
 
+import com.mediqueue.triage_service.dto.request.AppointmentTriageRequest;
 import com.mediqueue.triage_service.dto.request.CreateTriageRequest;
 import com.mediqueue.triage_service.dto.request.UpdateTriageRequest;
+import com.mediqueue.triage_service.dto.response.AiTriageAssessment;
+import com.mediqueue.triage_service.dto.response.AppointmentTriageResponse;
 import com.mediqueue.triage_service.dto.response.TriageResponse;
 import com.mediqueue.triage_service.enums.Severity;
 import com.mediqueue.triage_service.enums.TriageStatus;
 import com.mediqueue.triage_service.exception.ResourceNotFoundException;
 import com.mediqueue.triage_service.service.TriageService;
+import com.mediqueue.triage_service.service.AiTriageService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
+/**
+ * Verifies that Triage Service starts with its test database and AI setup.
+ */
 @SpringBootTest
 class TriageServiceApplicationTests {
 
 	@Autowired
 	private TriageService triageService;
+
+	@MockitoBean
+	private AiTriageService aiTriageService;
 
 	@Test
 	void contextLoads() {
@@ -95,6 +111,45 @@ class TriageServiceApplicationTests {
 		assertThat(response.getStatus()).isEqualTo(TriageStatus.WAITING);
 		assertThat(response.getPriorityScore()).isEqualTo(expectedPriority);
 		assertThat(response.getEstimatedWaitMinutes()).isEqualTo(expectedWaitMinutes);
+	}
+
+	@Test
+	@Transactional
+	void shouldAssessAppointmentAndCalculateQueuePosition() {
+		CreateTriageRequest existingRequest =
+				CreateTriageRequest.builder()
+						.patientId("PAT-CRITICAL-AHEAD")
+						.severity(Severity.CRITICAL)
+						.symptoms("Cardiac arrest")
+						.department("Emergency")
+						.build();
+		triageService.createTriage(existingRequest);
+
+		when(aiTriageService.assess(any()))
+				.thenReturn(new AiTriageAssessment(
+						"MEDIUM",
+						25,
+						"General Medicine"));
+
+		AppointmentTriageRequest request =
+				AppointmentTriageRequest.builder()
+						.patientId("PAT-AI-001")
+						.doctorId("DOC-001")
+						.appointmentDate(LocalDate.now().plusDays(1))
+						.appointmentTime(LocalTime.of(10, 0))
+						.symptoms("Persistent fever and fatigue")
+						.build();
+
+		AppointmentTriageResponse response =
+				triageService.assessAppointment(request);
+
+		assertThat(response.getPriority()).isEqualTo("MEDIUM");
+		assertThat(response.getEstimatedWaitTime()).isEqualTo(25);
+		assertThat(response.getRecommendedDepartment())
+				.isEqualTo("General Medicine");
+		assertThat(response.getQueuePosition()).isEqualTo(2);
+		assertThat(triageService.getTriageByPatientId("PAT-AI-001")
+				.getPriorityScore()).isEqualTo(50);
 	}
 
 }

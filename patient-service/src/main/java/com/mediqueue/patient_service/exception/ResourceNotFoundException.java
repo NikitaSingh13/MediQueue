@@ -6,6 +6,9 @@ package com.mediqueue.patient_service.exception;
  */
 public class ResourceNotFoundException extends RuntimeException {
 
+    /**
+     * Creates the exception with the missing resource details.
+     */
     public ResourceNotFoundException(String message) {
         super(message);
     }

@@ -15,13 +15,19 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+/**
+ * Implements patient registration and maintenance using transactional JPA
+ * operations. Spring manages this class because of {@code @Service}.
+ */
 @Service
 @RequiredArgsConstructor
 @Transactional
 @Slf4j
 public class PatientService {
 
+    /** Performs database operations for patient entities. */
     private final PatientRepository patientRepository;
+    /** Keeps entity details separate from public API models. */
     private final PatientMapper patientMapper;
 
     /**
@@ -39,17 +45,17 @@ public class PatientService {
         Patient patient = patientMapper.toEntity(request);
 
         /*
-         * First save to generate database ID.
+         * The database ID must exist before the readable business ID can be derived.
          */
         patient = patientRepository.save(patient);
 
         /*
-         * Generate Business ID.
+         * The business ID gives API clients a stable domain-style identifier.
          */
         patient.setPatientId(generatePatientId(patient.getId()));
 
         /*
-         * Update Business ID.
+         * Saving again persists the business ID in the same local transaction.
          */
         patient = patientRepository.save(patient);
 

@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 /**
- * REST controller for managing patients.
+ * Exposes patient registration and maintenance operations as JSON REST APIs.
+ * Constructor injection supplies the service without controller-owned creation.
  */
 @RestController
 @RequestMapping("/api/v1/patients")
@@ -23,7 +24,7 @@ public class PatientController {
     private final PatientService patientService;
 
     /**
-     * Creates a new patient.
+     * Validates request data and registers a new patient.
      */
     @PostMapping
     public ResponseEntity<PatientResponse> createPatient(
@@ -36,7 +37,7 @@ public class PatientController {
     }
 
     /**
-     * Retrieves a patient by business patient ID.
+     * Retrieves a patient by public business identifier.
      */
     @GetMapping("/{patientId}")
     public ResponseEntity<PatientResponse> getPatientByPatientId(
@@ -48,7 +49,7 @@ public class PatientController {
     }
 
     /**
-     * Retrieves all patients.
+     * Retrieves all registered patients.
      */
     @GetMapping
     public ResponseEntity<List<PatientResponse>> getAllPatients() {
@@ -59,7 +60,7 @@ public class PatientController {
     }
 
     /**
-     * Updates an existing patient.
+     * Updates the editable details of an existing patient.
      */
     @PutMapping("/{patientId}")
     public ResponseEntity<PatientResponse> updatePatient(
@@ -72,7 +73,7 @@ public class PatientController {
     }
 
     /**
-     * Deletes a patient.
+     * Permanently deletes a patient when database references allow it.
      */
     @DeleteMapping("/{patientId}")
     public ResponseEntity<Void> deletePatient(

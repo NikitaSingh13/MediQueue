@@ -7,6 +7,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.*;
 
+/**
+ * Defines the mutable clinical queue data accepted when updating a triage.
+ */
 @Getter
 @Setter
 @NoArgsConstructor

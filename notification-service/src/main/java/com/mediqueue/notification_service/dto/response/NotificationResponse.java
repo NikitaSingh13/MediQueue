@@ -6,6 +6,9 @@ import lombok.*;
 
 import java.time.LocalDateTime;
 
+/**
+ * Exposes notification data without returning the JPA entity directly.
+ */
 @Getter
 @Setter
 @NoArgsConstructor

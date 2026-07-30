@@ -8,7 +8,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * DTO returned in patient-related API responses.
+ * Exposes patient data without leaking JPA persistence details.
  */
 @Getter
 @Setter

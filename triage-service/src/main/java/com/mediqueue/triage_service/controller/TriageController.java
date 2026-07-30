@@ -12,6 +12,9 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+/**
+ * Exposes public CRUD operations for triage records as JSON REST endpoints.
+ */
 @RestController
 @RequestMapping("/api/v1/triages")
 @RequiredArgsConstructor
@@ -19,6 +22,9 @@ public class TriageController {
 
     private final TriageService triageService;
 
+    /**
+     * Creates a manual triage using the supplied severity.
+     */
     @PostMapping
     public ResponseEntity<TriageResponse> createTriage(
             @Valid @RequestBody CreateTriageRequest request) {
@@ -29,6 +35,9 @@ public class TriageController {
                 .body(response);
     }
 
+    /**
+     * Retrieves a triage by its business identifier.
+     */
     @GetMapping("/{triageId}")
     public ResponseEntity<TriageResponse> getTriageById(
             @PathVariable String triageId) {
@@ -38,6 +47,9 @@ public class TriageController {
         );
     }
 
+    /**
+     * Retrieves the single triage associated with a patient.
+     */
     @GetMapping("/patient/{patientId}")
     public ResponseEntity<TriageResponse> getTriageByPatientId(
             @PathVariable String patientId) {
@@ -47,6 +59,9 @@ public class TriageController {
         );
     }
 
+    /**
+     * Retrieves all triage records.
+     */
     @GetMapping
     public ResponseEntity<List<TriageResponse>> getAllTriages() {
 
@@ -55,6 +70,9 @@ public class TriageController {
         );
     }
 
+    /**
+     * Updates triage details and recalculates derived priority values.
+     */
     @PutMapping("/{triageId}")
     public ResponseEntity<TriageResponse> updateTriage(
             @PathVariable String triageId,
@@ -65,6 +83,9 @@ public class TriageController {
         );
     }
 
+    /**
+     * Permanently removes a triage record.
+     */
     @DeleteMapping("/{triageId}")
     public ResponseEntity<Void> deleteTriage(
             @PathVariable String triageId) {

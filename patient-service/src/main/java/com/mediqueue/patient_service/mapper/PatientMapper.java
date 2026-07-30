@@ -9,11 +9,15 @@ import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
 
 /**
- * Mapper for converting between Patient entity and DTOs.
+ * Defines MapStruct conversions between patient API models and the entity.
+ * MapStruct generates type-safe mapping code during compilation.
  */
 @Mapper(componentModel = "spring")
 public interface PatientMapper {
 
+    /**
+     * Converts registration input while ignoring database-managed fields.
+     */
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "patientId", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
@@ -21,8 +25,14 @@ public interface PatientMapper {
     @Mapping(target = "version", ignore = true)
     Patient toEntity(CreatePatientRequest request);
 
+    /**
+     * Converts a patient entity into its public response model.
+     */
     PatientResponse toResponse(Patient patient);
 
+    /**
+     * Copies editable values without changing identity, email, or lock data.
+     */
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "patientId", ignore = true)
     @Mapping(target = "email", ignore = true)

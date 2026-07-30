@@ -6,6 +6,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.*;
 
+/**
+ * Defines validated input for manually creating a triage record.
+ */
 @Getter
 @Setter
 @NoArgsConstructor

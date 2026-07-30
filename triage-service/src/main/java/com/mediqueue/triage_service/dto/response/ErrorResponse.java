@@ -6,6 +6,9 @@ import lombok.Getter;
 
 import java.time.LocalDateTime;
 
+/**
+ * Provides a predictable error body for handled Triage Service failures.
+ */
 @Getter
 @Builder
 @AllArgsConstructor

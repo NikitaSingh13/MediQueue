@@ -12,7 +12,8 @@ import lombok.*;
 import java.time.LocalDate;
 
 /**
- * DTO used to create a new patient.
+ * Defines validated client input for registering a patient.
+ * Bean Validation rejects incomplete or malformed requests before service logic.
  */
 @Getter
 @Setter

@@ -10,7 +10,8 @@ import lombok.*;
 import java.time.LocalDate;
 
 /**
- * DTO used to update an existing patient.
+ * Defines patient details that may be changed after registration.
+ * Immutable identity fields such as email and patient ID are intentionally absent.
  */
 @Getter
 @Setter

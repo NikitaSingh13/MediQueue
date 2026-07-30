@@ -8,6 +8,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.*;
 
+/**
+ * Defines editable notification content, channel, and recorded status.
+ */
 @Getter
 @Setter
 @NoArgsConstructor

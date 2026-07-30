@@ -6,6 +6,9 @@ import lombok.*;
 
 import java.time.LocalDateTime;
 
+/**
+ * Exposes triage information without returning the persistence entity directly.
+ */
 @Getter
 @Setter
 @NoArgsConstructor
