@@ -4,6 +4,7 @@ import com.mediqueue.patient_service.dto.request.CreateAppointmentRequest;
 import com.mediqueue.patient_service.dto.request.UpdateAppointmentRequest;
 import com.mediqueue.patient_service.dto.response.AppointmentResponse;
 import com.mediqueue.patient_service.service.AppointmentService;
+import com.mediqueue.patient_service.service.PatientAuthorizationService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -31,6 +32,7 @@ import java.util.List;
 public class AppointmentController {
 
     private final AppointmentService appointmentService;
+    private final PatientAuthorizationService authorizationService;
 
     /**
      * Creates an appointment for the user identified by the gateway.
@@ -39,7 +41,10 @@ public class AppointmentController {
     @PostMapping
     public ResponseEntity<AppointmentResponse> createAppointment(
             @RequestHeader("X-User-Id") String patientId,
+            @RequestHeader("X-User-Role") String roles,
             @Valid @RequestBody CreateAppointmentRequest request) {
+
+        authorizationService.requirePatient(roles);
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(appointmentService.createAppointment(
@@ -52,10 +57,14 @@ public class AppointmentController {
      */
     @GetMapping("/{appointmentId}")
     public ResponseEntity<AppointmentResponse> getAppointment(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader("X-User-Role") String roles,
             @PathVariable String appointmentId) {
-
-        return ResponseEntity.ok(
-                appointmentService.getAppointmentById(appointmentId));
+        AppointmentResponse appointment =
+                appointmentService.getAppointmentById(appointmentId);
+        authorizationService.requireAppointmentAccess(
+                userId, roles, appointment);
+        return ResponseEntity.ok(appointment);
     }
 
     /**
@@ -63,7 +72,21 @@ public class AppointmentController {
      */
     @GetMapping
     public ResponseEntity<List<AppointmentResponse>> getAppointments(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader("X-User-Role") String roles,
             @RequestParam(required = false) String patientId) {
+
+        if (authorizationService.hasRole(roles, "PATIENT")) {
+            return ResponseEntity.ok(
+                    appointmentService.getAppointmentsByPatientId(userId));
+        }
+
+        if (authorizationService.hasRole(roles, "DOCTOR")) {
+            return ResponseEntity.ok(
+                    appointmentService.getAppointmentsByDoctorId(userId));
+        }
+
+        authorizationService.requireAdmin(roles);
 
         if (patientId != null && !patientId.isBlank()) {
             return ResponseEntity.ok(
@@ -80,13 +103,16 @@ public class AppointmentController {
      */
     @PutMapping("/{appointmentId}")
     public ResponseEntity<AppointmentResponse> updateAppointment(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader("X-User-Role") String roles,
             @PathVariable String appointmentId,
             @Valid @RequestBody UpdateAppointmentRequest request) {
-
-        return ResponseEntity.ok(
-                appointmentService.updateAppointment(
-                        appointmentId,
-                        request));
+        AppointmentResponse existing =
+                appointmentService.getAppointmentById(appointmentId);
+        authorizationService.requireAppointmentUpdate(
+                userId, roles, existing, request);
+        return ResponseEntity.ok(appointmentService.updateAppointment(
+                appointmentId, request));
     }
 
     /**
@@ -94,7 +120,10 @@ public class AppointmentController {
      */
     @DeleteMapping("/{appointmentId}")
     public ResponseEntity<Void> deleteAppointment(
+            @RequestHeader("X-User-Role") String roles,
             @PathVariable String appointmentId) {
+
+        authorizationService.requireAdmin(roles);
 
         appointmentService.deleteAppointment(appointmentId);
         return ResponseEntity.noContent().build();

@@ -5,6 +5,9 @@ import com.mediqueue.triage_service.dto.request.AppointmentTriageRequest;
 import com.mediqueue.triage_service.dto.request.UpdateTriageRequest;
 import com.mediqueue.triage_service.dto.response.AppointmentTriageResponse;
 import com.mediqueue.triage_service.dto.response.TriageResponse;
+import com.mediqueue.triage_service.dto.response.QueueEntryResponse;
+import com.mediqueue.triage_service.dto.response.QueuePositionResponse;
+import com.mediqueue.triage_service.enums.TriageStatus;
 
 import java.util.List;
 
@@ -32,6 +35,21 @@ public interface TriageService {
      * Retrieves all triage records.
      */
     List<TriageResponse> getAllTriages();
+
+    /** Retrieves triages assigned to one doctor. */
+    List<TriageResponse> getTriagesByDoctorId(String doctorId);
+
+    /** Returns the active, department-scoped queue in canonical order. */
+    List<QueueEntryResponse> getActiveQueue(String department);
+
+    /** Calculates a patient's current dynamic position in their department. */
+    QueuePositionResponse getQueuePosition(String patientId);
+
+    /** Applies a validated queue lifecycle transition. */
+    TriageResponse updateStatus(String triageId, TriageStatus status);
+
+    /** Synchronizes the Java-allocated doctor after AI assessment. */
+    void assignDoctor(String patientId, String doctorId);
 
     /**
      * Updates mutable triage and queue information.

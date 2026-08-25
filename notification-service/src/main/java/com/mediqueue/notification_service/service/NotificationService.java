@@ -27,6 +27,8 @@ public interface NotificationService {
      */
     List<NotificationResponse> getAllNotifications();
 
+    List<NotificationResponse> getNotificationsByPatientId(String patientId);
+
     /**
      * Updates notification content and its recorded status.
      */

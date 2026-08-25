@@ -173,6 +173,38 @@ class AuthenticationFilterTest {
         );
     }
 
+    @Test
+    void patientCannotElevateRoleOrChangeIdentityWithSpoofedHeaders()
+            throws Exception {
+        MockHttpServletRequest request = protectedRequest("patient-token");
+        request.addHeader("X-User-Id", "LOCAL-ADMIN");
+        request.addHeader("X-User-Role", "ADMIN");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        Jwt jwt = Jwt.withTokenValue("patient-token")
+                .header("alg", "HS256")
+                .subject("PAT-000001")
+                .claim("roles", "PATIENT")
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(300))
+                .build();
+        when(jwtDecoder.decode("patient-token")).thenReturn(jwt);
+
+        authenticationFilter.doFilter(request, response, filterChain);
+
+        ArgumentCaptor<ServletRequest> requestCaptor =
+                ArgumentCaptor.forClass(ServletRequest.class);
+        verify(filterChain).doFilter(
+                requestCaptor.capture(),
+                org.mockito.ArgumentMatchers.any(ServletResponse.class));
+        jakarta.servlet.http.HttpServletRequest forwarded =
+                (jakarta.servlet.http.HttpServletRequest) requestCaptor.getValue();
+        assertThat(forwarded.getHeader("X-User-Id"))
+                .isEqualTo("PAT-000001");
+        assertThat(forwarded.getHeader("X-User-Role"))
+                .isEqualTo("PATIENT");
+    }
+
     private MockHttpServletRequest protectedRequest(String token) {
         MockHttpServletRequest request =
                 new MockHttpServletRequest("GET", "/api/v1/patients");

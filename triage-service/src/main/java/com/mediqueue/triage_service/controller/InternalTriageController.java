@@ -1,12 +1,15 @@
 package com.mediqueue.triage_service.controller;
 
 import com.mediqueue.triage_service.dto.request.AppointmentTriageRequest;
+import com.mediqueue.triage_service.dto.request.AssignDoctorRequest;
 import com.mediqueue.triage_service.dto.response.AppointmentTriageResponse;
 import com.mediqueue.triage_service.service.TriageService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -32,5 +35,13 @@ public class InternalTriageController {
 
         return ResponseEntity.ok(
                 triageService.assessAppointment(request));
+    }
+
+    @PatchMapping("/patients/{patientId}/doctor")
+    public ResponseEntity<Void> assignDoctor(
+            @PathVariable String patientId,
+            @Valid @RequestBody AssignDoctorRequest request) {
+        triageService.assignDoctor(patientId, request.getDoctorId());
+        return ResponseEntity.noContent().build();
     }
 }

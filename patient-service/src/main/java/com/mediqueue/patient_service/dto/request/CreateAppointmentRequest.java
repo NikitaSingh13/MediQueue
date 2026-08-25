@@ -24,7 +24,6 @@ import java.time.LocalTime;
 @Builder
 public class CreateAppointmentRequest {
 
-    @NotBlank(message = "Doctor ID is required")
     @Size(max = 50)
     private String doctorId;
 

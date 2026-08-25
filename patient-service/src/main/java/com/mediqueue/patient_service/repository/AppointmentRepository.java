@@ -26,6 +26,10 @@ public interface AppointmentRepository
     List<Appointment> findAllByPatientIdOrderByAppointmentDateAscAppointmentTimeAsc(
             String patientId);
 
+    /** Returns appointments assigned to one doctor in chronological order. */
+    List<Appointment> findAllByDoctorIdOrderByAppointmentDateAscAppointmentTimeAsc(
+            String doctorId);
+
     /**
      * Checks whether a doctor's time slot is already occupied.
      */

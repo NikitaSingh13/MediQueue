@@ -35,6 +35,9 @@ public interface AppointmentService {
     List<AppointmentResponse> getAppointmentsByPatientId(
             String patientId);
 
+    /** Retrieves appointments assigned to a doctor. */
+    List<AppointmentResponse> getAppointmentsByDoctorId(String doctorId);
+
     /**
      * Updates appointment details after enforcing lifecycle rules.
      */

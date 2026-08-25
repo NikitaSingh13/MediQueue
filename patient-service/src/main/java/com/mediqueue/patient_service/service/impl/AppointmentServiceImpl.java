@@ -1,14 +1,19 @@
 package com.mediqueue.patient_service.service.impl;
 
+import com.mediqueue.patient_service.client.NotificationClient;
 import com.mediqueue.patient_service.client.TriageClient;
+import com.mediqueue.patient_service.client.dto.NotificationRequest;
 import com.mediqueue.patient_service.client.dto.TriageAssessmentRequest;
 import com.mediqueue.patient_service.client.dto.TriageAssessmentResponse;
+import com.mediqueue.patient_service.client.dto.AssignTriageDoctorRequest;
 import com.mediqueue.patient_service.dto.request.CreateAppointmentRequest;
 import com.mediqueue.patient_service.dto.request.UpdateAppointmentRequest;
 import com.mediqueue.patient_service.dto.response.AppointmentResponse;
 import com.mediqueue.patient_service.entity.Appointment;
+import com.mediqueue.patient_service.entity.Patient;
 import com.mediqueue.patient_service.enums.AppointmentStatus;
 import com.mediqueue.patient_service.exception.BusinessValidationException;
+import com.mediqueue.patient_service.exception.AppointmentConflictException;
 import com.mediqueue.patient_service.exception.DuplicateResourceException;
 import com.mediqueue.patient_service.exception.ResourceNotFoundException;
 import com.mediqueue.patient_service.exception.TriageServiceException;
@@ -16,12 +21,15 @@ import com.mediqueue.patient_service.mapper.AppointmentMapper;
 import com.mediqueue.patient_service.repository.AppointmentRepository;
 import com.mediqueue.patient_service.repository.PatientRepository;
 import com.mediqueue.patient_service.service.AppointmentService;
+import com.mediqueue.patient_service.service.DoctorAllocationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import feign.FeignException;
 import feign.RetryableException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -48,6 +56,9 @@ public class AppointmentServiceImpl implements AppointmentService {
     private final AppointmentMapper appointmentMapper;
     /** Invokes Triage Service through Eureka-backed OpenFeign. */
     private final TriageClient triageClient;
+    /** Stores appointment event notifications through OpenFeign. */
+    private final NotificationClient notificationClient;
+    private final DoctorAllocationService doctorAllocationService;
 
     /**
      * Creates an appointment only after patient, time, slot, and triage checks.
@@ -61,30 +72,42 @@ public class AppointmentServiceImpl implements AppointmentService {
         log.info("Creating appointment for patient {} with doctor {}",
                 patientId, request.getDoctorId());
 
-        validatePatientExists(patientId);
+        findPatient(patientId);
         validateFutureDateTime(
                 request.getAppointmentDate(),
                 request.getAppointmentTime());
-        validateSlotAvailable(
-                request.getDoctorId(),
-                request.getAppointmentDate(),
-                request.getAppointmentTime());
-
         // This remote call must succeed before the local appointment is persisted.
         TriageAssessmentResponse triage =
                 requestTriageAssessment(patientId, request);
 
+        String allocatedDoctorId = doctorAllocationService.allocate(
+                request.getDoctorId(), triage.getRecommendedDepartment(),
+                request.getAppointmentDate(), request.getAppointmentTime())
+                .getDoctorId();
+        triageClient.assignDoctor(patientId,
+                new AssignTriageDoctorRequest(allocatedDoctorId));
+
         Appointment appointment = appointmentMapper.toEntity(request);
         appointment.setPatientId(patientId);
+        appointment.setDoctorId(allocatedDoctorId);
         appointment.setAppointmentStatus(AppointmentStatus.SCHEDULED);
 
-        appointment = appointmentRepository.save(appointment);
-        appointment.setAppointmentId(
-                generateAppointmentId(appointment.getId()));
-        appointment = appointmentRepository.save(appointment);
+        try {
+            appointment = appointmentRepository.save(appointment);
+            appointment.setAppointmentId(
+                    generateAppointmentId(appointment.getId()));
+            appointment = appointmentRepository.saveAndFlush(appointment);
+        } catch (DataIntegrityViolationException exception) {
+            throw new AppointmentConflictException(
+                    "Doctor slot is already booked.", exception);
+        }
 
         log.info("Appointment created successfully with ID {}",
                 appointment.getAppointmentId());
+
+        sendAppointmentNotification(
+                appointment,
+                AppointmentStatus.SCHEDULED);
 
         AppointmentResponse response =
                 appointmentMapper.toResponse(appointment);
@@ -141,6 +164,18 @@ public class AppointmentServiceImpl implements AppointmentService {
                 .toList();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<AppointmentResponse> getAppointmentsByDoctorId(
+            String doctorId) {
+        return appointmentRepository
+                .findAllByDoctorIdOrderByAppointmentDateAscAppointmentTimeAsc(
+                        doctorId)
+                .stream()
+                .map(appointmentMapper::toResponse)
+                .toList();
+    }
+
     /**
      * Updates an appointment after enforcing allowed status and slot rules.
      */
@@ -150,9 +185,11 @@ public class AppointmentServiceImpl implements AppointmentService {
             UpdateAppointmentRequest request) {
 
         Appointment appointment = findAppointment(appointmentId);
+        AppointmentStatus currentStatus =
+                appointment.getAppointmentStatus();
 
         validateStatusTransition(
-                appointment.getAppointmentStatus(),
+                currentStatus,
                 request.getAppointmentStatus());
 
         if (request.getAppointmentStatus()
@@ -163,6 +200,12 @@ public class AppointmentServiceImpl implements AppointmentService {
             validateFutureDateTime(
                     request.getAppointmentDate(),
                     request.getAppointmentTime());
+
+            if (!appointment.getDoctorId().equals(request.getDoctorId())) {
+                doctorAllocationService.validateForAssignment(
+                        request.getDoctorId(), request.getAppointmentDate(),
+                        request.getAppointmentTime());
+            }
 
             if (appointmentRepository
                     .existsByDoctorIdAndAppointmentDateAndAppointmentTimeAndAppointmentIdNot(
@@ -176,7 +219,25 @@ public class AppointmentServiceImpl implements AppointmentService {
         }
 
         appointmentMapper.updateEntity(request, appointment);
-        appointment = appointmentRepository.save(appointment);
+
+        try {
+            appointment = appointmentRepository.saveAndFlush(appointment);
+        } catch (ObjectOptimisticLockingFailureException exception) {
+            throw new AppointmentConflictException(
+                    "Appointment was modified by another request. "
+                            + "Refresh and try again.",
+                    exception);
+        } catch (DataIntegrityViolationException exception) {
+            throw new AppointmentConflictException(
+                    "Doctor slot is already booked.", exception);
+        }
+
+        if (currentStatus != request.getAppointmentStatus()
+                && isNotifiableStatus(request.getAppointmentStatus())) {
+            sendAppointmentNotification(
+                    appointment,
+                    request.getAppointmentStatus());
+        }
 
         return appointmentMapper.toResponse(appointment);
     }
@@ -202,7 +263,9 @@ public class AppointmentServiceImpl implements AppointmentService {
         TriageAssessmentRequest triageRequest =
                 TriageAssessmentRequest.builder()
                         .patientId(patientId)
-                        .doctorId(request.getDoctorId())
+                        .doctorId(request.getDoctorId() == null
+                                || request.getDoctorId().isBlank()
+                                ? "UNASSIGNED" : request.getDoctorId().trim())
                         .appointmentDate(
                                 request.getAppointmentDate())
                         .appointmentTime(
@@ -255,10 +318,68 @@ public class AppointmentServiceImpl implements AppointmentService {
     }
 
     private void validatePatientExists(String patientId) {
-        if (patientRepository.findByPatientId(patientId).isEmpty()) {
-            throw new ResourceNotFoundException(
-                    "Patient not found: " + patientId);
+        findPatient(patientId);
+    }
+
+    private Patient findPatient(String patientId) {
+        return patientRepository.findByPatientId(patientId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Patient not found: " + patientId));
+    }
+
+    private void sendAppointmentNotification(
+            Appointment appointment,
+            AppointmentStatus eventStatus) {
+
+        try {
+            Patient patient = findPatient(appointment.getPatientId());
+            NotificationRequest notificationRequest =
+                    NotificationRequest.builder()
+                            .patientId(appointment.getPatientId())
+                            .recipientEmail(patient.getEmail())
+                            .subject(notificationSubject(eventStatus))
+                            .message(notificationMessage(
+                                    appointment,
+                                    eventStatus))
+                            .notificationType("EMAIL")
+                            .build();
+
+            notificationClient.createNotification(notificationRequest);
+        } catch (RuntimeException exception) {
+            log.warn(
+                    "Notification failed for appointment {} and status {}: {}",
+                    appointment.getAppointmentId(),
+                    eventStatus,
+                    exception.getMessage());
         }
+    }
+
+    private boolean isNotifiableStatus(AppointmentStatus status) {
+        return status == AppointmentStatus.CONFIRMED
+                || status == AppointmentStatus.CANCELLED
+                || status == AppointmentStatus.COMPLETED;
+    }
+
+    private String notificationSubject(AppointmentStatus status) {
+        return switch (status) {
+            case SCHEDULED -> "Appointment Scheduled";
+            case CONFIRMED -> "Appointment Confirmed";
+            case CANCELLED -> "Appointment Cancelled";
+            case COMPLETED -> "Appointment Completed";
+        };
+    }
+
+    private String notificationMessage(
+            Appointment appointment,
+            AppointmentStatus status) {
+
+        return String.format(
+                "Appointment %s with doctor %s on %s at %s is %s.",
+                appointment.getAppointmentId(),
+                appointment.getDoctorId(),
+                appointment.getAppointmentDate(),
+                appointment.getAppointmentTime(),
+                status.name().toLowerCase());
     }
 
     private void validateSlotAvailable(String doctorId,
@@ -271,7 +392,7 @@ public class AppointmentServiceImpl implements AppointmentService {
                         appointmentDate,
                         appointmentTime)) {
             throw new DuplicateResourceException(
-                    "The doctor already has an appointment at this time.");
+                    "Doctor slot is already booked.");
         }
     }
 

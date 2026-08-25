@@ -6,11 +6,14 @@ import com.mediqueue.triage_service.dto.request.UpdateTriageRequest;
 import com.mediqueue.triage_service.dto.response.AiTriageAssessment;
 import com.mediqueue.triage_service.dto.response.AppointmentTriageResponse;
 import com.mediqueue.triage_service.dto.response.TriageResponse;
+import com.mediqueue.triage_service.dto.response.QueueEntryResponse;
+import com.mediqueue.triage_service.dto.response.QueuePositionResponse;
 import com.mediqueue.triage_service.entity.Triage;
 import com.mediqueue.triage_service.enums.Severity;
 import com.mediqueue.triage_service.enums.TriageStatus;
 import com.mediqueue.triage_service.exception.DuplicateResourceException;
 import com.mediqueue.triage_service.exception.ResourceNotFoundException;
+import com.mediqueue.triage_service.exception.InvalidTriageTransitionException;
 import com.mediqueue.triage_service.mapper.TriageMapper;
 import com.mediqueue.triage_service.repository.TriageRepository;
 import com.mediqueue.triage_service.service.TriageService;
@@ -21,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * Implements manual triage CRUD, AI appointment assessment, and queue ordering.
@@ -33,6 +37,9 @@ import java.util.List;
 @Transactional
 @Slf4j
 public class TriageServiceImpl implements TriageService {
+
+    private static final Set<TriageStatus> ACTIVE_STATUSES =
+            Set.of(TriageStatus.WAITING, TriageStatus.IN_PROGRESS);
 
     /** Persists triage state and performs queue-count queries. */
     private final TriageRepository triageRepository;
@@ -113,6 +120,62 @@ public class TriageServiceImpl implements TriageService {
                 .toList();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<TriageResponse> getTriagesByDoctorId(String doctorId) {
+        return triageRepository.findAllByAssignedDoctor(doctorId)
+                .stream()
+                .map(triageMapper::toResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<QueueEntryResponse> getActiveQueue(String department) {
+        List<Triage> queue = loadActiveQueue(department);
+        return java.util.stream.IntStream.range(0, queue.size())
+                .mapToObj(index -> toQueueEntry(queue.get(index), index + 1))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public QueuePositionResponse getQueuePosition(String patientId) {
+        Triage triage = triageRepository.findByPatientId(patientId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Triage not found for patient: " + patientId));
+        Integer position = ACTIVE_STATUSES.contains(triage.getStatus())
+                ? findPosition(loadActiveQueue(triage.getDepartment()), triage)
+                : null;
+        return QueuePositionResponse.builder()
+                .triageId(triage.getTriageId())
+                .patientId(triage.getPatientId())
+                .department(triage.getDepartment())
+                .status(triage.getStatus())
+                .active(position != null)
+                .queuePosition(position)
+                .priorityScore(triage.getPriorityScore())
+                .estimatedWaitMinutes(triage.getEstimatedWaitMinutes())
+                .build();
+    }
+
+    @Override
+    public TriageResponse updateStatus(String triageId, TriageStatus status) {
+        Triage triage = findTriage(triageId);
+        validateTransition(triage.getStatus(), status);
+        triage.setStatus(status);
+        return triageMapper.toResponse(triageRepository.save(triage));
+    }
+
+    @Override
+    public void assignDoctor(String patientId, String doctorId) {
+        Triage triage = triageRepository.findByPatientId(patientId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Triage not found for patient: " + patientId));
+        triage.setAssignedDoctor(doctorId);
+        triageRepository.save(triage);
+    }
+
     /**
      * Updates triage state and recalculates severity-derived values.
      */
@@ -125,6 +188,7 @@ public class TriageServiceImpl implements TriageService {
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Triage not found: " + triageId));
 
+        validateTransition(triage.getStatus(), request.getStatus());
         triageMapper.updateEntity(request, triage);
 
         triage.setPriorityScore(calculatePriority(request.getSeverity()));
@@ -171,14 +235,6 @@ public class TriageServiceImpl implements TriageService {
 
         Severity severity = parseSeverity(assessment.getPriority());
         int priorityScore = calculatePriority(severity);
-        int queuePosition = Math.toIntExact(
-                triageRepository
-                        .countByStatusAndPriorityScoreGreaterThanEqualAndPatientIdNot(
-                                TriageStatus.WAITING,
-                                priorityScore,
-                                request.getPatientId())
-                        + 1);
-
         Triage triage = triageRepository
                 .findByPatientId(request.getPatientId())
                 .orElseGet(() -> Triage.builder()
@@ -201,7 +257,9 @@ public class TriageServiceImpl implements TriageService {
             triage.setTriageId(generateTriageId(triage.getId()));
         }
 
-        triageRepository.save(triage);
+        triageRepository.saveAndFlush(triage);
+        int queuePosition = findPosition(
+                loadActiveQueue(triage.getDepartment()), triage);
 
         return AppointmentTriageResponse.builder()
                 .priority(severity.name())
@@ -211,6 +269,57 @@ public class TriageServiceImpl implements TriageService {
                         assessment.getRecommendedDepartment().trim())
                 .queuePosition(queuePosition)
                 .build();
+    }
+
+    private Triage findTriage(String triageId) {
+        return triageRepository.findByTriageId(triageId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Triage not found: " + triageId));
+    }
+
+    private List<Triage> loadActiveQueue(String department) {
+        return triageRepository
+                .findAllByDepartmentIgnoreCaseAndStatusInOrderByPriorityScoreDescCreatedAtAscIdAsc(
+                        department.trim(), ACTIVE_STATUSES);
+    }
+
+    private int findPosition(List<Triage> queue, Triage target) {
+        for (int index = 0; index < queue.size(); index++) {
+            if (queue.get(index).getId().equals(target.getId())) {
+                return index + 1;
+            }
+        }
+        throw new IllegalStateException("Active triage is missing from its queue");
+    }
+
+    private QueueEntryResponse toQueueEntry(Triage triage, int position) {
+        return QueueEntryResponse.builder()
+                .position(position)
+                .triageId(triage.getTriageId())
+                .patientId(triage.getPatientId())
+                .severity(triage.getSeverity())
+                .status(triage.getStatus())
+                .priorityScore(triage.getPriorityScore())
+                .estimatedWaitMinutes(triage.getEstimatedWaitMinutes())
+                .department(triage.getDepartment())
+                .assignedDoctor(triage.getAssignedDoctor())
+                .createdAt(triage.getCreatedAt())
+                .build();
+    }
+
+    private void validateTransition(TriageStatus current, TriageStatus requested) {
+        if (current == requested) {
+            return;
+        }
+        boolean valid = current == TriageStatus.WAITING
+                && (requested == TriageStatus.IN_PROGRESS
+                || requested == TriageStatus.CANCELLED)
+                || current == TriageStatus.IN_PROGRESS
+                && requested == TriageStatus.COMPLETED;
+        if (!valid) {
+            throw new InvalidTriageTransitionException(
+                    "Invalid triage status transition: " + current + " -> " + requested);
+        }
     }
 
     private void validateDuplicateTriage(String patientId) {

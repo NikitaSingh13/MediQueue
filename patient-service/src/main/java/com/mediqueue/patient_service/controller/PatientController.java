@@ -4,6 +4,7 @@ import com.mediqueue.patient_service.dto.request.CreatePatientRequest;
 import com.mediqueue.patient_service.dto.request.UpdatePatientRequest;
 import com.mediqueue.patient_service.dto.response.PatientResponse;
 import com.mediqueue.patient_service.service.PatientService;
+import com.mediqueue.patient_service.service.PatientAuthorizationService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -22,13 +23,17 @@ import java.util.List;
 public class PatientController {
 
     private final PatientService patientService;
+    private final PatientAuthorizationService authorizationService;
 
     /**
      * Validates request data and registers a new patient.
      */
     @PostMapping
     public ResponseEntity<PatientResponse> createPatient(
+            @RequestHeader("X-User-Role") String roles,
             @Valid @RequestBody CreatePatientRequest request) {
+
+        authorizationService.requireAdmin(roles);
 
         PatientResponse response = patientService.createPatient(request);
 
@@ -41,7 +46,12 @@ public class PatientController {
      */
     @GetMapping("/{patientId}")
     public ResponseEntity<PatientResponse> getPatientByPatientId(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader("X-User-Role") String roles,
             @PathVariable String patientId) {
+
+        authorizationService.requirePatientProfileAccess(
+                userId, roles, patientId);
 
         return ResponseEntity.ok(
                 patientService.getPatientByPatientId(patientId)
@@ -52,7 +62,10 @@ public class PatientController {
      * Retrieves all registered patients.
      */
     @GetMapping
-    public ResponseEntity<List<PatientResponse>> getAllPatients() {
+    public ResponseEntity<List<PatientResponse>> getAllPatients(
+            @RequestHeader("X-User-Role") String roles) {
+
+        authorizationService.requireAdmin(roles);
 
         return ResponseEntity.ok(
                 patientService.getAllPatients()
@@ -64,8 +77,13 @@ public class PatientController {
      */
     @PutMapping("/{patientId}")
     public ResponseEntity<PatientResponse> updatePatient(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader("X-User-Role") String roles,
             @PathVariable String patientId,
             @Valid @RequestBody UpdatePatientRequest request) {
+
+        authorizationService.requirePatientProfileAccess(
+                userId, roles, patientId);
 
         return ResponseEntity.ok(
                 patientService.updatePatient(patientId, request)
@@ -77,7 +95,10 @@ public class PatientController {
      */
     @DeleteMapping("/{patientId}")
     public ResponseEntity<Void> deletePatient(
+            @RequestHeader("X-User-Role") String roles,
             @PathVariable String patientId) {
+
+        authorizationService.requireAdmin(roles);
 
         patientService.deletePatient(patientId);
 

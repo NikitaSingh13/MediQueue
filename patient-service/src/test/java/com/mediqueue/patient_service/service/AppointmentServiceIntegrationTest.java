@@ -1,11 +1,13 @@
 package com.mediqueue.patient_service.service;
 
+import com.mediqueue.patient_service.client.NotificationClient;
 import com.mediqueue.patient_service.client.TriageClient;
 import com.mediqueue.patient_service.client.dto.TriageAssessmentResponse;
 import com.mediqueue.patient_service.dto.request.CreateAppointmentRequest;
 import com.mediqueue.patient_service.dto.request.UpdateAppointmentRequest;
 import com.mediqueue.patient_service.dto.response.AppointmentResponse;
 import com.mediqueue.patient_service.entity.Patient;
+import com.mediqueue.patient_service.entity.Doctor;
 import com.mediqueue.patient_service.enums.AppointmentStatus;
 import com.mediqueue.patient_service.enums.Gender;
 import com.mediqueue.patient_service.exception.BusinessValidationException;
@@ -13,6 +15,7 @@ import com.mediqueue.patient_service.exception.DuplicateResourceException;
 import com.mediqueue.patient_service.exception.ResourceNotFoundException;
 import com.mediqueue.patient_service.repository.PatientRepository;
 import com.mediqueue.patient_service.repository.AppointmentRepository;
+import com.mediqueue.patient_service.repository.DoctorRepository;
 import feign.RetryableException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,7 +30,12 @@ import java.time.LocalTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import org.mockito.ArgumentCaptor;
+import com.mediqueue.patient_service.client.dto.NotificationRequest;
 
 /**
  * Verifies appointment transaction behavior across persistence and the
@@ -46,8 +54,14 @@ class AppointmentServiceIntegrationTest {
     @Autowired
     private AppointmentRepository appointmentRepository;
 
+    @Autowired
+    private DoctorRepository doctorRepository;
+
     @MockitoBean
     private TriageClient triageClient;
+
+    @MockitoBean
+    private NotificationClient notificationClient;
 
     private String patientId;
 
@@ -64,6 +78,17 @@ class AppointmentServiceIntegrationTest {
                 .build();
 
         patientId = patientRepository.save(patient).getPatientId();
+
+        for (int index = 1; index <= 6; index++) {
+            String doctorId = String.format("DOC-%03d", index);
+            doctorRepository.save(Doctor.builder()
+                    .doctorId(doctorId)
+                    .name("Doctor " + index)
+                    .email("doctor" + index + "@mediqueue.test")
+                    .department("Emergency Medicine")
+                    .active(true)
+                    .build());
+        }
 
         when(triageClient.assessAppointment(any()))
                 .thenReturn(TriageAssessmentResponse.builder()
@@ -111,6 +136,8 @@ class AppointmentServiceIntegrationTest {
         assertThat(appointmentService
                 .getAppointmentsByPatientId(patientId))
                 .hasSize(1);
+        verify(notificationClient, times(2))
+                .createNotification(any());
 
         appointmentService.deleteAppointment(
                 created.getAppointmentId());
@@ -204,6 +231,70 @@ class AppointmentServiceIntegrationTest {
 
         assertThat(appointmentRepository.count())
                 .isEqualTo(countBefore);
+    }
+
+    @Test
+    void shouldPersistAppointmentWhenNotificationIsUnavailable() {
+        doThrow(new RuntimeException("Notification Service unavailable"))
+                .when(notificationClient)
+                .createNotification(any());
+
+        long countBefore = appointmentRepository.count();
+
+        AppointmentResponse created = appointmentService
+                .createAppointment(
+                        patientId,
+                        createRequest(
+                                "DOC-006",
+                                LocalDate.now().plusDays(1),
+                                LocalTime.of(15, 0)));
+
+        assertThat(created.getAppointmentId()).startsWith("APT-");
+        assertThat(appointmentRepository.count())
+                .isEqualTo(countBefore + 1);
+    }
+
+    @Test
+    void shouldNotifyOnceForConfirmedAndCompletedEvenWhenConfirmationRepeats() {
+        AppointmentResponse created = appointmentService.createAppointment(
+                patientId, createRequest("DOC-001", LocalDate.now().plusDays(3),
+                        LocalTime.of(16, 0)));
+        UpdateAppointmentRequest confirmed = UpdateAppointmentRequest.builder()
+                .doctorId("DOC-001").appointmentDate(LocalDate.now().plusDays(3))
+                .appointmentTime(LocalTime.of(16, 0))
+                .appointmentStatus(AppointmentStatus.CONFIRMED).build();
+        appointmentService.updateAppointment(created.getAppointmentId(), confirmed);
+        appointmentService.updateAppointment(created.getAppointmentId(), confirmed);
+        appointmentService.updateAppointment(created.getAppointmentId(),
+                UpdateAppointmentRequest.builder().doctorId("DOC-001")
+                        .appointmentDate(LocalDate.now().plusDays(3))
+                        .appointmentTime(LocalTime.of(16, 0))
+                        .appointmentStatus(AppointmentStatus.COMPLETED).build());
+
+        ArgumentCaptor<NotificationRequest> captor =
+                ArgumentCaptor.forClass(NotificationRequest.class);
+        verify(notificationClient, times(3)).createNotification(captor.capture());
+        assertThat(captor.getAllValues()).extracting(NotificationRequest::getSubject)
+                .containsExactly("Appointment Scheduled", "Appointment Confirmed",
+                        "Appointment Completed");
+    }
+
+    @Test
+    void shouldNotifyWhenAppointmentIsCancelled() {
+        AppointmentResponse created = appointmentService.createAppointment(
+                patientId, createRequest("DOC-002", LocalDate.now().plusDays(4),
+                        LocalTime.of(17, 0)));
+        appointmentService.updateAppointment(created.getAppointmentId(),
+                UpdateAppointmentRequest.builder().doctorId("DOC-002")
+                        .appointmentDate(LocalDate.now().plusDays(4))
+                        .appointmentTime(LocalTime.of(17, 0))
+                        .appointmentStatus(AppointmentStatus.CANCELLED).build());
+
+        ArgumentCaptor<NotificationRequest> captor =
+                ArgumentCaptor.forClass(NotificationRequest.class);
+        verify(notificationClient, times(2)).createNotification(captor.capture());
+        assertThat(captor.getAllValues()).extracting(NotificationRequest::getSubject)
+                .containsExactly("Appointment Scheduled", "Appointment Cancelled");
     }
 
     private CreateAppointmentRequest createRequest(

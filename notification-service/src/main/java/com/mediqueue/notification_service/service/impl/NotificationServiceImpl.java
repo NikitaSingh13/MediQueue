@@ -5,10 +5,12 @@ import com.mediqueue.notification_service.dto.request.UpdateNotificationRequest;
 import com.mediqueue.notification_service.dto.response.NotificationResponse;
 import com.mediqueue.notification_service.entity.Notification;
 import com.mediqueue.notification_service.enums.NotificationStatus;
+import com.mediqueue.notification_service.enums.NotificationType;
 import com.mediqueue.notification_service.exception.ResourceNotFoundException;
 import com.mediqueue.notification_service.mapper.NotificationMapper;
 import com.mediqueue.notification_service.repository.NotificationRepository;
 import com.mediqueue.notification_service.service.NotificationService;
+import com.mediqueue.notification_service.service.EmailService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -17,8 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 /**
- * Implements transactional CRUD for notification records.
- * It records notification state but intentionally performs no external delivery.
+ * Implements transactional CRUD and best-effort email delivery for notification
+ * records. Persistence happens before delivery is attempted.
  */
 @Service
 @RequiredArgsConstructor
@@ -30,6 +32,8 @@ public class NotificationServiceImpl implements NotificationService {
     private final NotificationRepository notificationRepository;
     /** Separates public DTOs from persistence entities. */
     private final NotificationMapper notificationMapper;
+    /** Isolates SMTP delivery so mail failures remain non-fatal. */
+    private final EmailService emailService;
 
     /**
      * Records a notification with pending status and a generated business ID.
@@ -45,7 +49,19 @@ public class NotificationServiceImpl implements NotificationService {
 
         notification = notificationRepository.save(notification);
         notification.setNotificationId(generateNotificationId(notification.getId()));
-        notification = notificationRepository.save(notification);
+        notification = notificationRepository.saveAndFlush(notification);
+
+        if (notification.getNotificationType() == NotificationType.EMAIL) {
+            boolean sent = emailService.sendEmail(
+                    notification.getRecipientEmail(),
+                    notification.getSubject(),
+                    notification.getMessage());
+
+            notification.setNotificationStatus(sent
+                    ? NotificationStatus.SENT
+                    : NotificationStatus.FAILED);
+            notification = notificationRepository.save(notification);
+        }
 
         log.info("Notification created successfully with Notification ID {}",
                 notification.getNotificationId());
@@ -78,6 +94,13 @@ public class NotificationServiceImpl implements NotificationService {
                 .stream()
                 .map(notificationMapper::toResponse)
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<NotificationResponse> getNotificationsByPatientId(String patientId) {
+        return notificationRepository.findAllByPatientIdOrderByCreatedAtDesc(patientId)
+                .stream().map(notificationMapper::toResponse).toList();
     }
 
     /**

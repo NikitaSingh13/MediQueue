@@ -147,7 +147,9 @@ class TriageServiceApplicationTests {
 		assertThat(response.getEstimatedWaitTime()).isEqualTo(25);
 		assertThat(response.getRecommendedDepartment())
 				.isEqualTo("General Medicine");
-		assertThat(response.getQueuePosition()).isEqualTo(2);
+		// Queue positions are department-scoped, so Emergency does not affect
+		// this General Medicine assessment.
+		assertThat(response.getQueuePosition()).isEqualTo(1);
 		assertThat(triageService.getTriageByPatientId("PAT-AI-001")
 				.getPriorityScore()).isEqualTo(50);
 	}

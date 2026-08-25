@@ -35,6 +35,7 @@ public final class JwtTokenGenerator {
         printToken(secret, "LOCAL-ADMIN", "ADMIN");
         printToken(secret, "LOCAL-DOCTOR", "DOCTOR");
         printToken(secret, "PAT-000001", "PATIENT");
+        printToken(secret, "PAT-000002", "PATIENT");
     }
 
     private static byte[] readSecret() {

@@ -4,7 +4,9 @@ import com.mediqueue.triage_service.entity.Triage;
 import com.mediqueue.triage_service.enums.TriageStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.Optional;
+import java.util.List;
 
 /**
  * Provides Spring Data JPA persistence and queue queries for triage records.
@@ -26,12 +28,14 @@ public interface TriageRepository extends JpaRepository<Triage, Long> {
      */
     boolean existsByPatientId(String patientId);
 
+    /** Returns triages assigned to one doctor. */
+    List<Triage> findAllByAssignedDoctor(String assignedDoctor);
+
     /**
-     * Counts waiting patients at equal or greater priority to calculate position.
+     * Returns one department's active queue in its canonical deterministic order:
+     * higher priority first, then FIFO, with the primary key as a final tie-breaker.
      */
-    long countByStatusAndPriorityScoreGreaterThanEqualAndPatientIdNot(
-            TriageStatus status,
-            Integer priorityScore,
-            String patientId);
+    List<Triage> findAllByDepartmentIgnoreCaseAndStatusInOrderByPriorityScoreDescCreatedAtAscIdAsc(
+            String department, Collection<TriageStatus> statuses);
 
 }
